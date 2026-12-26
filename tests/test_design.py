@@ -7,7 +7,7 @@ try:
 except ImportError:
     ImageChops = None
 else:
-    from briefcast import design
+    from briefcast import design, motion
 
 
 def sample(kind, values):
@@ -77,23 +77,52 @@ class DesignTest(unittest.TestCase):
         voice = render()
         self.assertNotEqual(first.crop((1600, 0, 1900, 140)), voice.crop((1600, 0, 1900, 140)))
         issue["stories"][0].pop("caption_source")
-        self.assertNotEqual(voice.crop((1100, 810, 1900, 915)), render().crop((1100, 810, 1900, 915)))
+        self.assertNotEqual(voice.crop((96, 865, 1824, 909)), render().crop((96, 865, 1824, 909)))
         issue.update(audio="clips")
         clips = render()
         issue.pop("audio")
         self.assertEqual(clips, render())
 
-    def test_source_card_uses_metadata_only(self):
+    def test_source_row_never_covers_chart_title_focus_or_subtitles(self):
+        for portrait in (False, True):
+            top, bottom, right = (1512, 1605, 1040) if portrait else (865, 909, 1854)
+            for kind in ("bars", "steps", "stat", "compare"):
+                with self.subTest(portrait=portrait, kind=kind):
+                    issue = sample(kind, [1, 2, 3, 4])
+                    story = issue["stories"][0]
+                    story.pop("caption_source")
+                    if kind == "stat":
+                        story["visual"]["items"][1] = {"label": "RTX 5070", "value": "3.68%"}
+
+                    def render(frame):
+                        image = design.draw(issue, 0, frame, 120, "字幕" * 10, portrait=portrait)
+                        motion.overlay(image, portrait=portrait, desk="hardware", kind=kind,
+                                       count=4, frame=frame, duration=120,
+                                       plan=[dict(start=0, end=110, item=1)])
+                        return image
+
+                    frames = (1, 11, 17, 23, 60)
+                    plain = [render(t) for t in frames]
+                    story["sources"] = [{
+                        "id": "src", "title": "官方" * 40, "locator": "定位" * 90,
+                        "published": "2026-01-03T07:30:00+08:00",
+                    }]
+                    for t, original in zip(frames, plain):
+                        bounds = ImageChops.difference(original, render(t)).getbbox()
+                        self.assertIsNotNone(bounds)
+                        self.assertGreaterEqual(bounds[1], top)
+                        self.assertLessEqual(bounds[2], right)
+                        self.assertLessEqual(bounds[3], bottom)
+
+    def test_reference_appears_after_intro_and_does_not_repeat(self):
         issue = sample("stat", [1, 2])
-        issue["stories"][0]["sources"] = [{
-            "id": "src", "title": "官方公告", "locator": "第 2 节",
-            "published": "2026-01-03T07:30:00+08:00",
-        }]
-        first = design.draw(issue, 0, 0, 90, "字幕")
-        steady = design.draw(issue, 0, 60, 90, "字幕")
-        self.assertIsNotNone(ImageChops.difference(
-            first.crop((1200, 330, 1820, 504)),
-            steady.crop((1200, 330, 1820, 504))).getbbox())
+        issue["stories"][0]["sources"] = [{"title": "官方公告", "locator": "第 2 节"}]
+
+        def row(t):
+            return design.draw(issue, 0, t, 90, "字幕").crop((96, 865, 1824, 909))
+
+        self.assertNotEqual(row(17), row(23))
+        self.assertEqual(row(23), row(60))
 
     def test_invalid_inputs(self):
         issue = sample("steps", [1, 2])

@@ -122,10 +122,15 @@ class EvidenceBindingTests(unittest.TestCase):
         self.assertIsNone(rows[0]["asset_id"])
         self.assertIsNone(rows[0]["frame_range"])
 
-    def test_bound_media_keeps_frame_range(self):
+    def test_legacy_media_is_not_bound_even_if_ranges_overlap(self):
         issue = {"stories": [{"id": "story", "sources": [{"id": "src"}],
                              "evidence": [{"evidence_id": "ev1", "asset_id": "asset1",
                                             "frame_range": [12, 27]}]}]}
-        rows = render._evidence_bindings(issue, {"cues": [{"story": 0, "start": 4, "end": 9}]})
-        self.assertEqual(rows[0]["status"], "bound")
-        self.assertEqual(rows[0]["frame_range"], [12, 27])
+        issue["stories"][0]["sources"].append({"id": "more"})
+        timeline = {"cues": [{"story": 0, "start": 4, "end": 19},
+                             {"story": 0, "start": 19, "end": 29},
+                             {"story": 0, "start": 29, "end": 43}]}
+        rows = render._evidence_bindings(issue, timeline)
+        self.assertEqual([row["status"] for row in rows], ["missing"] * 3)
+        self.assertTrue(all(row["source_range"] is None and row["display_range"] is None
+                            and row["asset_id"] is None for row in rows))

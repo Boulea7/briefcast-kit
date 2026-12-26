@@ -20,6 +20,7 @@ TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-](?:[01]
 TOP = {"id", "date", "cutoff", "desk", "mode", "title", "stories"}
 STORY = {"id", "title", "spoken", "detail", "sources", "visual"}
 EVIDENCE = {"evidence_id", "asset_id", "frame_range"}
+PLACEMENT = {"evidence_id", "source_id", "cue", "caption", "asset_id", "sha256", "source_range"}
 SOURCE = {"id", "title", "url"}
 PROVENANCE = {"published", "observed", "locator", "kind"}
 KINDS = ("primary", "report", "background")
@@ -102,6 +103,53 @@ def _visual(v):
             _text(val,"value",16)
 
 
+def _validate_evidence(story, assets):
+    from .speech import segments
+    captions = segments({"stories": [story]})
+    assigned, ids = set(), set()
+    for evidence in _array(story["evidence"], "evidence", 1, 16):
+        if isinstance(evidence, dict) and set(evidence) == PLACEMENT:
+            ident = _id(evidence["evidence_id"], "evidence_id")
+            src = _id(evidence["source_id"], "source_id")
+            if src not in {r["id"] for r in story["sources"]}:
+                raise ValueError("证据来源未列在本条 sources")
+            cue = evidence["cue"]
+            if (type(cue) is not int or not 1 <= cue <= len(captions)
+                    or evidence["caption"] != captions[cue - 1]["text"]):
+                raise ValueError("证据分句序号或字幕不匹配")
+            if cue in assigned or ident in ids:
+                raise ValueError("本条证据编号或分句重复")
+            assigned.add(cue)
+            ids.add(ident)
+            asset = _id(evidence["asset_id"], "asset_id")
+            digest = evidence["sha256"]
+            if (not asset.endswith((".png", ".mp4")) or not isinstance(digest, str)
+                    or not re.fullmatch("[a-f0-9]{64}", digest)):
+                raise ValueError("证据需要 PNG 或 MP4 文件名与 SHA-256")
+            if assets.setdefault(asset, (src, digest)) != (src, digest):
+                raise ValueError("同一素材的来源或摘要冲突")
+            frames = evidence["source_range"]
+            if (not isinstance(frames, list) or len(frames) != 2
+                    or any(type(v) is not int or v < 0 for v in frames)
+                    or frames[1] != frames[0] + 1
+                    or (asset.endswith(".png") and frames != [0, 1])):
+                raise ValueError("source_range 应为单帧区间，图片仅有第 0 帧")
+            continue
+        _fields(evidence, EVIDENCE, "evidence item")
+        _id(evidence["evidence_id"], "evidence_id")
+        asset = evidence["asset_id"]
+        if asset is not None:
+            _id(asset, "asset_id")
+        frame_range = evidence["frame_range"]
+        if frame_range is not None:
+            if (not isinstance(frame_range, list) or len(frame_range) != 2
+                    or any(type(v) is not int or v < 0 for v in frame_range)
+                    or frame_range[1] <= frame_range[0]):
+                raise ValueError("frame_range 需要两个递增的非负帧号")
+        if asset is None and frame_range is not None:
+            raise ValueError("缺少 asset_id 时不能提供 frame_range")
+
+
 def validate(issue):
     _fields(issue,TOP,"issue")
     _id(issue["id"],"issue.id")
@@ -117,7 +165,7 @@ def validate(issue):
     local_close = datetime.fromisoformat(issue["cutoff"]).date()
     if mode == "live" and (issue_date - local_close).days not in (0, 1):
         raise ValueError("现场刊期须是截稿当地日期或其下一日")
-    seen, used, versions = set(), {}, {}
+    seen, used, versions, assets = set(), {}, {}, {}
     for index, story in enumerate(_array(issue["stories"],"stories",1,48),1):
         
         if not isinstance(story, dict) or set(story) - (STORY | {"evidence"}) or not STORY <= set(story):
@@ -132,21 +180,6 @@ def validate(issue):
         if "[[" in story["spoken"]:
             raise ValueError("口播中不能含语音控制指令")
         _visual(story["visual"])
-        if "evidence" in story:
-            for evidence in _array(story["evidence"], "evidence", 1, 16):
-                _fields(evidence, EVIDENCE, "evidence item")
-                _id(evidence["evidence_id"], "evidence_id")
-                asset = evidence["asset_id"]
-                if asset is not None:
-                    _id(asset, "asset_id")
-                frame_range = evidence["frame_range"]
-                if frame_range is not None:
-                    if (not isinstance(frame_range, list) or len(frame_range) != 2
-                            or any(type(v) is not int or v < 0 for v in frame_range)
-                            or frame_range[1] <= frame_range[0]):
-                        raise ValueError("frame_range 需要两个递增的非负帧号")
-                if asset is None and frame_range is not None:
-                    raise ValueError("缺少 asset_id 时不能提供 frame_range")
         if "focus" in story["visual"]:
             from .motion import validate_focus
             validate_focus(story)
@@ -175,6 +208,8 @@ def validate(issue):
                 raise ValueError("资料需在截稿前发布，观察时间不得早于发布")
             if mode=="live" and observed >= stop:
                 raise ValueError("截稿后取得的材料只能用于历史回顾")
+        if "evidence" in story:
+            _validate_evidence(story, assets)
     return issue
 
 

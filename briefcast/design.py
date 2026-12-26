@@ -215,32 +215,46 @@ def _plate(path, portrait, desk, title, date, mode, index, total, headline,
     else:
         raise ValueError(f"未知图形类型 {kind}")
 
-    credit = f"来源  {source}" if source else ""
+    # Keep the reference and its entire animation below the chart. In portrait
+    # the timestamp shares the unit row, leaving a full line for the title.
     if p:
-        label(unit and f"单位  {unit}", left, 1468, 350 if credit else span, 52, 40, muted)
-        label(credit, right, 1468, 565 if unit else span, 52, 40, muted, "right")
-        label(note, left, 1550, span, 96, 40, muted, lines=2)
+        label(note, left, 1462, span, 88, 40, muted, lines=2)
+        label(unit and f"单位  {unit}", left, 1534, 390, 44, 35, muted)
     else:
-        label(note, left, 865, span - (670 if credit else 454), 90, 39, muted, lines=2)
-        label(unit and f"单位  {unit}", right, 840 if credit else 865, 430, 46, 38, muted, "right")
-        label(credit, right, 889 if unit else 865, 640, 46, 38, muted, "right")
-
-    # An evidence card is metadata only. It never treats a URL as an image and
-    # only displays fields already present in the validated source record.
+        label(note, left, 836, span - 460 if unit else span, 50, 39, muted)
+        label(unit and f"单位  {unit}", right, 836, 430, 50, 38, muted, "right")
     if source or source_locator or source_published:
-        card_w, card_h = (620, 174) if not p else (940, 214)
-        card_x = right - card_w if not p else left
-        card_y = top + 16 if not p else 350
-        d.rounded_rectangle((card_x, card_y, card_x + card_w, card_y + card_h),
-                            radius=18, fill=paper, outline=rule, width=4)
-        label("证据卡", card_x + 24, card_y + 28, 150, 38, 28, accent, bold=True)
-        label(source or "未登记来源", card_x + 24, card_y + 78, card_w - 48, 48, 32,
-              ink, lines=2, bold=True)
-        detail = " · ".join(x for x in (source_locator, source_published) if x)
-        if detail:
-            label(detail, card_x + 24, card_y + card_h - 30, card_w - 48, 30, 22, muted,
-                  lines=1)
-        motions.append(("evidence", card_x, card_y, card_w, card_h))
+        y = 1583 if p else 887
+        end = right
+        if source_published:
+            label(source_published, right, 1534 if p else y, 524, 42, 32, muted, "right")
+            if not p:
+                end -= 550
+        label("来源", left, y, 80, 42, 32, accent, bold=True)
+
+        # Elide long public metadata by measured width instead of shrinking
+        # a 180-character locator to an unreadable size.
+        face = _face(path, 32)
+        def short(text, width):
+            if face.getlength(text) <= width:
+                return text
+            lo, hi = 0, len(text)
+            while lo + 1 < hi:
+                middle = (lo + hi) // 2
+                if face.getlength(text[:middle] + "…") <= width:
+                    lo = middle
+                else:
+                    hi = middle
+            return text[:lo].rstrip() + "…"
+
+        x = left + 90
+        title = short(source or "未登记来源", (end - x) * (.62 if source_locator else 1))
+        width = min(end - x, ceil(face.getlength(title)) + 6)
+        label(title, x, y, width, 42, 32)
+        if source_locator:
+            x += width + 22
+            label(short("·  " + source_locator, end - x), x, y, end - x, 42, 32, muted)
+        motions.append(("evidence", left, y - 22, span, 44))
     d.rectangle((0, footer, w, h), ink)
     d.rectangle((0, footer - 10, w, footer - 1), rule)
     return im, motions, paper, ink, accent, footer
@@ -263,14 +277,14 @@ def draw(issue: dict, story: int, frame: int, duration: int, caption: str, *,
         raise ValueError("故事序号或帧号越界")
     entry = issue["stories"][story]
     v = entry["visual"]
+    source = (entry.get("sources") or [{}])[0]
     base, motions, paper, ink, accent, footer = _plate(
         font, portrait, issue["desk"], issue["title"], issue["date"], issue["mode"],
         story, len(issue["stories"]), entry["title"], v["kind"], v.get("unit", ""),
         tuple((item["label"], str(item["value"])) for item in v["items"]),
         tuple(item["value"] for item in v["items"]) if v["kind"] == "bars" else (),
-        v.get("note", ""), issue.get("audio"), entry.get("caption_source", ""),
-        entry.get("sources", [{}])[0].get("locator", "") if entry.get("sources") else "",
-        entry.get("sources", [{}])[0].get("published", "") if entry.get("sources") else "",
+        v.get("note", ""), issue.get("audio"), source.get("title") or entry.get("caption_source", ""),
+        source.get("locator", ""), source.get("published", ""),
     )
     # Reference clips reveal each chapter from a clean paper field. Keep the
     # footer and subtitle safe while easing the editorial plate in over 18f.
@@ -284,13 +298,14 @@ def draw(issue: dict, story: int, frame: int, duration: int, caption: str, *,
     d = ImageDraw.Draw(out)
     t = min(1, (frame + 1) / min(28, ceil(duration / 3)))
     ease = 1 - (1 - t) ** 3
+    chart_count = sum(op != "evidence" for op, *_ in motions)
     for i, (op, x, y, a, b) in enumerate(motions):
         if op == "bar":
             length = round(a * ease)
             if length:
                 d.rectangle((x, y, x + length - 1, y + b - 1), accent)
         elif op == "link":
-            fraction = min(1, max(0, t * len(motions) - i))
+            fraction = min(1, max(0, t * chart_count - i))
             dx, dy = (52, 0) if a > x else (0, 52)
             if fraction:
                 d.line((x + dx, y + dy, round(x + dx + fraction * (a - x - 2 * dx)),
@@ -304,16 +319,19 @@ def draw(issue: dict, story: int, frame: int, duration: int, caption: str, *,
                 y += round(24 * (1 - ease))
                 opacity = .35 + .65 * ease
             else:
-                start = i * .45 / (len(motions) - 1)
+                start = i * .45 / (chart_count - 1)
                 opacity = .4 + .6 * min(1, max(0, (t - start) / .55))
             out.paste(Image.blend(blank, tile, opacity), (x, y))
         elif op == "evidence":
+            q = min(1, (frame + 1) / min(24, ceil(duration / 3)))
+            if q == 1:
+                continue
             box = x, y, x + a, y + b
             tile = base.crop(box)
             blank = Image.new("RGB", tile.size, paper)
-            q = min(1, (frame + 1) / min(24, max(1, duration)))
             opacity = q * q * (3 - 2 * q)
             slide = round(30 * (1 - opacity))
+            out.paste(blank, box)
             out.paste(Image.blend(blank, tile, opacity), (x + slide, y))
     out.paste(_subtitle(font, portrait, caption, paper, ink), (0, footer))
     width = ceil(out.width * (frame + 1) / duration)

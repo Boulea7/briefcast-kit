@@ -22,6 +22,7 @@ def parser():
             p.add_argument("--engine",choices=("silent","say","clips"),default="silent")
             p.add_argument("--voice")
             p.add_argument("--audio-dir",type=Path)
+            p.add_argument("--media-dir",type=Path,help="已核对的分句证据素材目录")
         elif name == "feishu":
             p.add_argument("--confirm-send",action="store_true", help="把本次预览发送至已配置的机器人")
         elif name == "feed":
@@ -65,7 +66,7 @@ def execute(args):
     if args.font is not None and not args.font.is_file():
         raise ValueError("找不到字体文件")
     from .render import render
-    return render(doc,args.out,engine=args.engine,voice=args.voice,audio_dir=args.audio_dir,
+    return render(doc,args.out,engine=args.engine,voice=args.voice,audio_dir=args.audio_dir,media_dir=args.media_dir,
                   font=str(args.font) if args.font else None,portrait=args.portrait)
 
 

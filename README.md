@@ -26,3 +26,8 @@ uv pip install --python .venv/bin/python Pillow
 Dates must precede publication. Missing sources, conflicting conditions, and unverified numbers fail the check. Examples are fictional practice data.
 
 The repository contains no accounts, cookies, tokens, private media, or protected external audio.
+
+
+## 逐句核验
+
+见[渲染与证据绑定](docs/render.md)。把已核过的来源编号、本地素材摘要和字幕文本绑定到同一句。成片时间线会分别记录源帧与播出帧。来源文字独占一行，未实际入画的材料不计入画面覆盖。可从 [newswire-kit](https://github.com/Boulea7/newswire-kit) 的本地核稿包开始，示例均使用合成数据。

@@ -8,6 +8,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from . import speech
+from .evidence import bindings as _evidence_bindings, still
 
 FILES = ("sound.wav", "captions.srt", "timeline.json", "cover.png", "video.mp4")
 
@@ -23,46 +24,19 @@ def _metadata(chapters):
     return "\n".join(lines) + "\n"
 
 
-def _frames(draw, timeline):
-    for cue in timeline["cues"]:
+def _frames(draw, timeline, prepare=None):
+    for index, cue in enumerate(timeline["cues"]):
         story = cue["story"]
         span = timeline["spans"][story]
         length = span["end"] - span["start"]
+        row = timeline["evidence_bindings"][index] if prepare else None
+        show = row is not None and row["status"] == "pending"
+        paint = prepare(story, row) if show else draw
         for frame in range(cue["start"], cue["end"]):
-            yield draw(story, frame - span["start"], length, cue["text"]).tobytes()
-
-
-def _evidence_bindings(issue, timeline):
-    """Attach auditable evidence records to each narrated cue.
-
-    Missing media is represented explicitly with null asset/frame values and
-    status ``missing``. The renderer never invents a file or frame range.
-    """
-    stories = issue["stories"]
-    result = []
-    per_story = {}
-    for index, story in enumerate(stories):
-        records = story.get("evidence", [])
-        if records:
-            per_story[index] = [dict(record) for record in records]
-        else:
-            per_story[index] = [{"evidence_id": f"source:{source.get('id', source_index)}",
-                                 "asset_id": None, "frame_range": None}
-                                for source_index, source in enumerate(story["sources"], 1)]
-    cue_numbers = {}
-    for cue in timeline["cues"]:
-        story_index = cue["story"]
-        number = cue_numbers.get(story_index, 0) + 1
-        cue_numbers[story_index] = number
-        sentence_id = f"{stories[story_index].get('id', story_index)}:cue-{number}"
-        for record in per_story[story_index]:
-            result.append({"evidence_id": record["evidence_id"],
-                           "sentence_id": sentence_id,
-                           "asset_id": record["asset_id"],
-                           "frame_range": record["frame_range"],
-                           "status": "bound" if record["asset_id"] is not None else "missing",
-                           "cue_start": cue["start"], "cue_end": cue["end"]})
-    return result
+            yield paint(story, frame - span["start"], length, cue["text"]).tobytes()
+        if show:
+            # Only reached after the encoder has consumed the entire interval.
+            row.update(status="bound", display_range=[cue["start"], cue["end"]])
 
 
 def _encode(work, size, frames):
@@ -149,11 +123,14 @@ def _probe(work, size, timeline):
 
 
 def render(issue: dict, directory: Path, *, engine="silent", voice="Tingting",
-           audio_dir=None, font=None, portrait=False) -> dict:
+           audio_dir=None, media_dir=None, font=None, portrait=False) -> dict:
     """Render a validated issue. Publish the MP4 last, after probing."""
     from functools import partial
     from .design import draw
 
+    if any("evidence" in story for story in issue["stories"]):
+        from .issue import validate
+        validate(issue)
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     for name in FILES:
@@ -185,7 +162,32 @@ def render(issue: dict, directory: Path, *, engine="silent", voice="Tingting",
                 marks = motion.plan(story, cues, start=chapters[i]["start"])
             plans.append(marks)
         timeline["focus"] = plans
+        timeline["evidence_version"] = 2
         timeline["evidence_bindings"] = _evidence_bindings(issue, timeline)
+        timeline["unassigned_evidence"] = [
+            dict(record, story_id=story["id"]) for story in stories
+            for record in story.get("evidence", []) if "cue" not in record
+        ]
+
+        def prepare(index, record):
+            story = stories[index]
+            source = next(s for s in story["sources"] if s["id"] == record["source_id"])
+            selected = stories.copy()
+            selected[index] = dict(story, sources=[source],
+                                   visual=dict(story["visual"], note="", unit=""))
+            edition = dict(issue, stories=selected, audio=engine)
+            # Replace the chart, including focus marks. Keep headline, source and subtitles.
+            top, bottom = (575, 1510) if portrait else (316, 857)
+            tile = still(record, media_dir, (size[0] - (140 if portrait else 192), bottom - top))
+            origin = ((size[0] - tile.width) // 2, (top + bottom - tile.height) // 2)
+
+            def evidence_card(i, frame, duration, caption):
+                image = draw(edition, i, frame, duration, caption, font=font, portrait=portrait)
+                image.paste(image.getpixel((0, 0)), (0, top, size[0], bottom))
+                image.paste(tile, origin)
+                return image
+
+            return evidence_card
 
         def card(index, frame, duration, caption):
             image = draw_plate(index, frame, duration, caption)
@@ -197,14 +199,17 @@ def render(issue: dict, directory: Path, *, engine="silent", voice="Tingting",
             return image
 
         (work / "chapters.txt").write_text(_metadata(chapters), encoding="utf-8")
-        (work / "timeline.json").write_text(
-            json.dumps(timeline, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         length = chapters[0]["end"]
         card(0, length - 1, length, issue["title"]).save(work / "cover.png")
-        _encode(work, size, _frames(card, timeline))
+        _encode(work, size, _frames(card, timeline, prepare))
         _probe(work, size, timeline)
+        if any(row["status"] == "pending" for row in timeline["evidence_bindings"]):
+            raise ValueError("证据未写入视频")
+        (work / "timeline.json").write_text(
+            json.dumps(timeline, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         for name in FILES:
             (work / name).replace(directory / name)
     return {"fps": speech.FPS, "frames": timeline["frames"], "engine": engine,
             "duration": timeline["frames"] / speech.FPS, "width": size[0], "height": size[1],
-            "chapters": len(chapters), "files": list(FILES)}
+            "bound_cues": sum(r["status"] == "bound" for r in timeline["evidence_bindings"]),
+            "total_cues": len(timeline["cues"]), "chapters": len(chapters), "files": list(FILES)}
