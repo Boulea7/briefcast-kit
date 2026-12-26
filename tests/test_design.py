@@ -83,6 +83,18 @@ class DesignTest(unittest.TestCase):
         issue.pop("audio")
         self.assertEqual(clips, render())
 
+    def test_source_card_uses_metadata_only(self):
+        issue = sample("stat", [1, 2])
+        issue["stories"][0]["sources"] = [{
+            "id": "src", "title": "官方公告", "locator": "第 2 节",
+            "published": "2026-01-03T07:30:00+08:00",
+        }]
+        first = design.draw(issue, 0, 0, 90, "字幕")
+        steady = design.draw(issue, 0, 60, 90, "字幕")
+        self.assertIsNotNone(ImageChops.difference(
+            first.crop((1200, 330, 1820, 504)),
+            steady.crop((1200, 330, 1820, 504))).getbbox())
+
     def test_invalid_inputs(self):
         issue = sample("steps", [1, 2])
         for story, frame in [(-1, 0), (1, 0), (0, -1), (0, 60)]:

@@ -105,7 +105,8 @@ def _mark(image, x, y, hardware, ink, accent, paper):
 
 @lru_cache(maxsize=1)
 def _plate(path, portrait, desk, title, date, mode, index, total, headline,
-           kind, unit, items, amounts, note, audio, source):
+           kind, unit, items, amounts, note, audio, source, source_locator="",
+           source_published=""):
     hardware = desk == "hardware"
     paper, ink, accent, muted, rule = (
         ("#F9F6ED", "#202322", "#BB391A", "#575850", "#D6D2C6") if hardware
@@ -223,6 +224,23 @@ def _plate(path, portrait, desk, title, date, mode, index, total, headline,
         label(note, left, 865, span - (670 if credit else 454), 90, 39, muted, lines=2)
         label(unit and f"单位  {unit}", right, 840 if credit else 865, 430, 46, 38, muted, "right")
         label(credit, right, 889 if unit else 865, 640, 46, 38, muted, "right")
+
+    # An evidence card is metadata only. It never treats a URL as an image and
+    # only displays fields already present in the validated source record.
+    if source or source_locator or source_published:
+        card_w, card_h = (620, 174) if not p else (940, 214)
+        card_x = right - card_w if not p else left
+        card_y = top + 16 if not p else 350
+        d.rounded_rectangle((card_x, card_y, card_x + card_w, card_y + card_h),
+                            radius=18, fill=paper, outline=rule, width=4)
+        label("证据卡", card_x + 24, card_y + 28, 150, 38, 28, accent, bold=True)
+        label(source or "未登记来源", card_x + 24, card_y + 78, card_w - 48, 48, 32,
+              ink, lines=2, bold=True)
+        detail = " · ".join(x for x in (source_locator, source_published) if x)
+        if detail:
+            label(detail, card_x + 24, card_y + card_h - 30, card_w - 48, 30, 22, muted,
+                  lines=1)
+        motions.append(("evidence", card_x, card_y, card_w, card_h))
     d.rectangle((0, footer, w, h), ink)
     d.rectangle((0, footer - 10, w, footer - 1), rule)
     return im, motions, paper, ink, accent, footer
@@ -251,6 +269,8 @@ def draw(issue: dict, story: int, frame: int, duration: int, caption: str, *,
         tuple((item["label"], str(item["value"])) for item in v["items"]),
         tuple(item["value"] for item in v["items"]) if v["kind"] == "bars" else (),
         v.get("note", ""), issue.get("audio"), entry.get("caption_source", ""),
+        entry.get("sources", [{}])[0].get("locator", "") if entry.get("sources") else "",
+        entry.get("sources", [{}])[0].get("published", "") if entry.get("sources") else "",
     )
     # Reference clips reveal each chapter from a clean paper field. Keep the
     # footer and subtitle safe while easing the editorial plate in over 18f.
@@ -287,6 +307,14 @@ def draw(issue: dict, story: int, frame: int, duration: int, caption: str, *,
                 start = i * .45 / (len(motions) - 1)
                 opacity = .4 + .6 * min(1, max(0, (t - start) / .55))
             out.paste(Image.blend(blank, tile, opacity), (x, y))
+        elif op == "evidence":
+            box = x, y, x + a, y + b
+            tile = base.crop(box)
+            blank = Image.new("RGB", tile.size, paper)
+            q = min(1, (frame + 1) / min(24, max(1, duration)))
+            opacity = q * q * (3 - 2 * q)
+            slide = round(30 * (1 - opacity))
+            out.paste(Image.blend(blank, tile, opacity), (x + slide, y))
     out.paste(_subtitle(font, portrait, caption, paper, ink), (0, footer))
     width = ceil(out.width * (frame + 1) / duration)
     d.rectangle((0, footer - 10, width - 1, footer - 1), accent)
