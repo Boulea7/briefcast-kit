@@ -252,7 +252,15 @@ def draw(issue: dict, story: int, frame: int, duration: int, caption: str, *,
         tuple(item["value"] for item in v["items"]) if v["kind"] == "bars" else (),
         v.get("note", ""), issue.get("audio"), entry.get("caption_source", ""),
     )
+    # Reference clips reveal each chapter from a clean paper field. Keep the
+    # footer and subtitle safe while easing the editorial plate in over 18f.
     out = base.copy()
+    intro = min(1, (frame + 1) / 18)
+    intro = intro * intro * (3 - 2 * intro)
+    if intro < 1:
+        body = (0, 0, base.width, footer)
+        blank = Image.new("RGB", (base.width, footer), paper)
+        out.paste(Image.blend(blank, base.crop(body), intro), body[:2])
     d = ImageDraw.Draw(out)
     t = min(1, (frame + 1) / min(28, ceil(duration / 3)))
     ease = 1 - (1 - t) ** 3

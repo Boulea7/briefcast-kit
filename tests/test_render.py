@@ -5,10 +5,24 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, call, patch
 
-from briefcast import render
+from briefcast import render, design
 
 
 class RenderTest(unittest.TestCase):
+    def test_chapter_intro_eases_plate_in(self):
+        try:
+            design._family(None)
+        except OSError as exc:
+            self.skipTest(str(exc))
+        issue = {"desk": "hardware", "title": "样片", "date": "2026-01-01", "mode": "demo",
+                 "stories": [{"title": "算例", "spoken": "开场", "caption_source": "来源",
+                              "visual": {"kind": "bars", "items": [{"label": "显卡", "value": 10}],
+                                         "focus": [None]}}]}
+        first = design.draw(issue, 0, 0, 90, "开场", portrait=False)
+        settled = design.draw(issue, 0, 24, 90, "开场", portrait=False)
+        self.assertNotEqual(first.getpixel((120, 60)), settled.getpixel((120, 60)))
+        self.assertEqual(first.getpixel((960, 1000)), settled.getpixel((960, 1000)))
+
     def setUp(self):
         self.timeline = {
             "frames": 43,
