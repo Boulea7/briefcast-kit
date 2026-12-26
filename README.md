@@ -12,12 +12,16 @@ uv pip install --python .venv/bin/python Pillow
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python -m briefcast check examples/hardware.json
 .venv/bin/python -m briefcast render examples/hardware.json --out run/film --engine silent
+# macOS system TTS, when available
+.venv/bin/python -m briefcast render examples/hardware.json --out run/film-say --engine say --voice Tingting
 .venv/bin/python -m briefcast segments examples/hardware.json --out run/segments
 .venv/bin/python -m briefcast feishu examples/hardware.json --out run/feishu
 .venv/bin/python -m briefcast feed examples/hardware.json --out run/feed --published 2026-01-02T12:00:00+08:00 --approve
 ```
 
 `feishu` creates a local dry-run by default. Sending requires an explicit option and a configured sender. `--engine silent` checks layout and motion without a voice track. `--portrait` makes a narrow-screen version.
+
+`--engine say` uses the local macOS speech service and keeps the generated WAV, AAC track, subtitles, and timeline in the output directory. Voice names are machine-specific. `--engine clips` accepts pre-recorded clips from `--audio-dir`.
 
 Dates must precede publication. Missing sources, conflicting conditions, and unverified numbers fail the check. Examples are fictional practice data.
 
