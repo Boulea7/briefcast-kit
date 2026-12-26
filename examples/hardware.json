@@ -1,0 +1,68 @@
+{
+  "id": "demo-hardware-0103",
+  "desk": "hardware",
+  "title": "装机日报",
+  "date": "2026-01-03",
+  "cutoff": "2026-01-03T08:00:00+08:00",
+  "mode": "demo",
+  "stories": [
+    {
+      "id": "price",
+      "title": "一百元的券，实付只省七十",
+      "spoken": "假设显卡标价两千，用券减一百，结算又多了三十元运费。算下来，到手一千九百三十元。",
+      "detail": "假设免邮店卖 2,000 元，另一个店同价可减 100 元但收运费 30 元。后者到手 1,930 元。",
+      "sources": [
+        {
+          "id": "sample-price",
+          "title": "合成算例 1",
+          "url": "https://example.org/hardware/price"
+        }
+      ],
+      "visual": {
+        "kind": "bars",
+        "focus": ["标价两千", "到手一千九百三十元"],
+        "unit": "元",
+        "note": "同卡同城，单件含运费",
+        "items": [
+          {
+            "label": "免邮店",
+            "value": 2000
+          },
+          {
+            "label": "用券后含运费",
+            "value": 1930
+          }
+        ]
+      }
+    },
+    {
+      "id": "capacity",
+      "title": "差一百块，显存差一倍",
+      "spoken": "再看两张同名的卡。八吉版便宜一百块，十六吉版多一倍显存。比降幅之前，先把这两行拆开。",
+      "detail": "演算中，8GB 和 16GB 版本差 100 元。型号接近，两个版本仍应各自比较。",
+      "sources": [
+        {
+          "id": "sample-capacity",
+          "title": "合成算例 2",
+          "url": "https://example.org/hardware/capacity"
+        }
+      ],
+      "visual": {
+        "kind": "compare",
+        "focus": ["八吉版", "十六吉版"],
+        "unit": "元",
+        "note": "容量不同，分栏比较",
+        "items": [
+          {
+            "label": "8GB 版本",
+            "value": 1899
+          },
+          {
+            "label": "16GB 版本",
+            "value": 1999
+          }
+        ]
+      }
+    }
+  ]
+}

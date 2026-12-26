@@ -1,0 +1,99 @@
+import importlib.util
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock, call, patch
+
+from briefcast import render
+
+
+class RenderTest(unittest.TestCase):
+    def setUp(self):
+        self.timeline = {
+            "frames": 43,
+            "chapters": [{"story": 0, "start": 0, "end": 43, "title": "虚构算例"}],
+        }
+        self.report = {
+            "streams": [
+                {"codec_type": "video", "codec_name": "h264", "pix_fmt": "yuv420p",
+                 "width": 1920, "height": 1080, "avg_frame_rate": "30/1",
+                 "nb_frames": "43", "nb_read_packets": "43",
+                 "start_time": "0.000000", "duration": "1.433333"},
+                {"codec_type": "audio", "codec_name": "aac", "channels": 1,
+                 "sample_rate": "48000", "nb_read_packets": "69", "nb_frames": "69",
+                 "start_time": "0.000000", "duration": "1.434000"},
+                {"codec_type": "data"},
+            ],
+            "format": {"duration": "1.434000"},
+            "chapters": [{"tags": {"title": "虚构算例"},
+                          "start_time": "0.000000", "end_time": "1.433000"}],
+        }
+
+    def test_probe_rounding_and_failures(self):
+        size = 1920, 1080
+        render._verify(self.report, size, self.timeline)
+        video, audio, _ = self.report["streams"]
+        for obj, changes in [
+            (video, {"nb_read_packets": "42"}), (audio, {"duration": "1.42"}),
+            (audio, {"channels": 2}), (video, {"width": 1080}),
+            (video, {"avg_frame_rate": "0/0"}), (self.report, {"chapters": []}),
+            (self.report["chapters"][0], {"start_time": "0.010"}),
+            (self.report["chapters"][0], {"tags": {"title": "题目不符"}}),
+        ]:
+            with self.subTest(changes=changes), patch.dict(obj, changes):
+                with self.assertRaisesRegex(ValueError, "ffprobe"):
+                    render._verify(self.report, size, self.timeline)
+
+    def test_metadata(self):
+        chapter = self.timeline["chapters"][0]
+        chapter["title"] = r"算例#1;A=B\C"
+        text = render._metadata([chapter])
+        self.assertIn("TIMEBASE=1/30\nSTART=0\nEND=43\n", text)
+        self.assertIn(r"title=算例\#1\;A\=B\\C", text)
+        chapter["title"] = "算例\n[CHAPTER]"
+        with self.assertRaises(ValueError):
+            render._metadata([chapter])
+
+    def test_story_clock_continues_across_cues(self):
+        draw = Mock()
+        frames = render._frames(draw, {
+            "spans": [{"start": 0, "end": 3}, {"start": 3, "end": 4}],
+            "cues": [{"story": 0, "start": 0, "end": 1, "text": "甲"},
+                     {"story": 0, "start": 1, "end": 3, "text": "乙"},
+                     {"story": 1, "start": 3, "end": 4, "text": "丙"}],
+        })
+        next(frames)
+        draw.assert_called_once_with(0, 0, 3, "甲")
+        self.assertEqual(len(list(frames)), 3)
+        self.assertEqual(draw.call_args_list, [call(0, 0, 3, "甲"), call(0, 1, 3, "乙"),
+                                               call(0, 2, 3, "乙"), call(1, 0, 1, "丙")])
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "需要 Pillow")
+    @patch("briefcast.design.draw")
+    @patch("briefcast.render._encode")
+    @patch("briefcast.render._probe")
+    def test_publish_after_verification(self, probe, encode, draw):
+        issue = {"title": "虚构刊物", "stories": [
+            {"title": "虚构算例", "spoken": "这是虚构算例，单价一百元，运费五元。",
+             "sources": [{"title": "虚构来源"}]}]}
+        draw.return_value.save.side_effect = lambda path: path.touch()
+        encode.side_effect = lambda work, size, frames: (work / "video.mp4").touch()
+        with TemporaryDirectory() as temp:
+            out = Path(temp)
+            probe.side_effect = ValueError("校验失败")
+            with self.assertRaisesRegex(ValueError, "校验失败"):
+                render.render(issue, out)
+            self.assertEqual(list(out.iterdir()), [])
+            probe.side_effect = None
+            summary = render.render(issue, out, portrait=True)
+            self.assertEqual(set(summary["files"]), {p.name for p in out.iterdir()})
+            self.assertEqual(probe.call_args.args[1], (1080, 1920))
+            self.assertNotIn("audio", issue)
+            self.assertEqual(draw.call_args.args[0]["stories"][0]["caption_source"], "虚构来源")
+            timeline = json.loads((out / "timeline.json").read_text(encoding="utf-8"))
+            self.assertEqual(timeline["chapters"][0]["end"], timeline["cues"][-1]["end"])
+            self.assertEqual(timeline["frames"], summary["frames"])
+            json.dumps(summary)
+            with self.assertRaises(FileExistsError):
+                render.render(issue, out)

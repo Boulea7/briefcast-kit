@@ -1,0 +1,76 @@
+{
+  "id": "demo-ai-0103",
+  "desk": "ai",
+  "title": "AI 早报",
+  "date": "2026-01-03",
+  "cutoff": "2026-01-03T08:00:00+08:00",
+  "mode": "demo",
+  "stories": [
+    {
+      "id": "quota",
+      "title": "每天二十次，谁能用",
+      "spoken": "假设新功能今天开放，每天能用二十次。看清楚，只有桌面端的付费用户能抢先试，手机端还得等。",
+      "detail": "虚构产品面向桌面付费用户开放预览，每天 20 次。手机端暂无时间表。",
+      "sources": [
+        {
+          "id": "sample-quota",
+          "title": "合成算例 1",
+          "url": "https://example.org/ai/quota"
+        }
+      ],
+      "visual": {
+        "kind": "stat",
+        "focus": ["二十次", "桌面端", "付费用户"],
+        "unit": "",
+        "note": "演示数据，非真实产品政策",
+        "items": [
+          {
+            "label": "试用额度",
+            "value": "20 次 / 天"
+          },
+          {
+            "label": "客户端",
+            "value": "桌面"
+          },
+          {
+            "label": "账户",
+            "value": "付费"
+          }
+        ]
+      }
+    },
+    {
+      "id": "cost",
+      "title": "少读九成材料，漏报怎么算",
+      "spoken": "再算一笔。候选消息从一百条筛到十条，逐条阅读的量少了九成。可要是漏了两条重要更新，节约了多少也不能只看条数。",
+      "detail": "虚构筛选流程中，100 条候选保留 10 条。另有 2 条重要漏报，实际费用还取决于每条长度。",
+      "sources": [
+        {
+          "id": "sample-cost",
+          "title": "合成算例 2",
+          "url": "https://example.org/ai/cost"
+        }
+      ],
+      "visual": {
+        "kind": "steps",
+        "focus": ["一百条", "筛到十条", "漏了两条"],
+        "unit": "条",
+        "note": "复查淘汰项才能发现漏报",
+        "items": [
+          {
+            "label": "候选消息",
+            "value": 100
+          },
+          {
+            "label": "采用",
+            "value": 10
+          },
+          {
+            "label": "漏报",
+            "value": 2
+          }
+        ]
+      }
+    }
+  ]
+}
