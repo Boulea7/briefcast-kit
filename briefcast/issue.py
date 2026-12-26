@@ -19,6 +19,7 @@ SENSITIVE = re.compile(
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)")
 TOP = {"id", "date", "cutoff", "desk", "mode", "title", "stories"}
 STORY = {"id", "title", "spoken", "detail", "sources", "visual"}
+EVIDENCE = {"evidence_id", "asset_id", "frame_range"}
 SOURCE = {"id", "title", "url"}
 PROVENANCE = {"published", "observed", "locator", "kind"}
 KINDS = ("primary", "report", "background")
@@ -118,7 +119,9 @@ def validate(issue):
         raise ValueError("现场刊期须是截稿当地日期或其下一日")
     seen, used, versions = set(), {}, {}
     for index, story in enumerate(_array(issue["stories"],"stories",1,48),1):
-        _fields(story, STORY, f"story {index}")
+        
+        if not isinstance(story, dict) or set(story) - (STORY | {"evidence"}) or not STORY <= set(story):
+            raise ValueError(f"story {index} 字段不符")
         key = _id(story["id"],"story.id")
         if key in seen:
             raise ValueError("同一期的 story.id 不能重复")
@@ -129,6 +132,21 @@ def validate(issue):
         if "[[" in story["spoken"]:
             raise ValueError("口播中不能含语音控制指令")
         _visual(story["visual"])
+        if "evidence" in story:
+            for evidence in _array(story["evidence"], "evidence", 1, 16):
+                _fields(evidence, EVIDENCE, "evidence item")
+                _id(evidence["evidence_id"], "evidence_id")
+                asset = evidence["asset_id"]
+                if asset is not None:
+                    _id(asset, "asset_id")
+                frame_range = evidence["frame_range"]
+                if frame_range is not None:
+                    if (not isinstance(frame_range, list) or len(frame_range) != 2
+                            or any(type(v) is not int or v < 0 for v in frame_range)
+                            or frame_range[1] <= frame_range[0]):
+                        raise ValueError("frame_range 需要两个递增的非负帧号")
+                if asset is None and frame_range is not None:
+                    raise ValueError("缺少 asset_id 时不能提供 frame_range")
         if "focus" in story["visual"]:
             from .motion import validate_focus
             validate_focus(story)

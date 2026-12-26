@@ -111,3 +111,21 @@ class RenderTest(unittest.TestCase):
             json.dumps(summary)
             with self.assertRaises(FileExistsError):
                 render.render(issue, out)
+
+class EvidenceBindingTests(unittest.TestCase):
+    def test_missing_media_is_explicit(self):
+        issue = {"stories": [{"id": "story", "sources": [{"id": "src"}]}]}
+        timeline = {"cues": [{"story": 0, "start": 4, "end": 9}]}
+        rows = render._evidence_bindings(issue, timeline)
+        self.assertEqual(rows[0]["sentence_id"], "story:cue-1")
+        self.assertEqual(rows[0]["status"], "missing")
+        self.assertIsNone(rows[0]["asset_id"])
+        self.assertIsNone(rows[0]["frame_range"])
+
+    def test_bound_media_keeps_frame_range(self):
+        issue = {"stories": [{"id": "story", "sources": [{"id": "src"}],
+                             "evidence": [{"evidence_id": "ev1", "asset_id": "asset1",
+                                            "frame_range": [12, 27]}]}]}
+        rows = render._evidence_bindings(issue, {"cues": [{"story": 0, "start": 4, "end": 9}]})
+        self.assertEqual(rows[0]["status"], "bound")
+        self.assertEqual(rows[0]["frame_range"], [12, 27])

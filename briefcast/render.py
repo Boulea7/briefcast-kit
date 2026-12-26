@@ -32,6 +32,39 @@ def _frames(draw, timeline):
             yield draw(story, frame - span["start"], length, cue["text"]).tobytes()
 
 
+def _evidence_bindings(issue, timeline):
+    """Attach auditable evidence records to each narrated cue.
+
+    Missing media is represented explicitly with null asset/frame values and
+    status ``missing``. The renderer never invents a file or frame range.
+    """
+    stories = issue["stories"]
+    result = []
+    per_story = {}
+    for index, story in enumerate(stories):
+        records = story.get("evidence", [])
+        if records:
+            per_story[index] = [dict(record) for record in records]
+        else:
+            per_story[index] = [{"evidence_id": f"source:{source.get('id', source_index)}",
+                                 "asset_id": None, "frame_range": None}
+                                for source_index, source in enumerate(story["sources"], 1)]
+    cue_numbers = {}
+    for cue in timeline["cues"]:
+        story_index = cue["story"]
+        number = cue_numbers.get(story_index, 0) + 1
+        cue_numbers[story_index] = number
+        sentence_id = f"{stories[story_index].get('id', story_index)}:cue-{number}"
+        for record in per_story[story_index]:
+            result.append({"evidence_id": record["evidence_id"],
+                           "sentence_id": sentence_id,
+                           "asset_id": record["asset_id"],
+                           "frame_range": record["frame_range"],
+                           "status": "bound" if record["asset_id"] is not None else "missing",
+                           "cue_start": cue["start"], "cue_end": cue["end"]})
+    return result
+
+
 def _encode(work, size, frames):
     cmd = [
         "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-filter_threads", "1",
@@ -152,6 +185,7 @@ def render(issue: dict, directory: Path, *, engine="silent", voice="Tingting",
                 marks = motion.plan(story, cues, start=chapters[i]["start"])
             plans.append(marks)
         timeline["focus"] = plans
+        timeline["evidence_bindings"] = _evidence_bindings(issue, timeline)
 
         def card(index, frame, duration, caption):
             image = draw_plate(index, frame, duration, caption)
