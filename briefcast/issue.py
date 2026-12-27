@@ -5,6 +5,7 @@ import json
 import math
 import re
 from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from unicodedata import category
 from urllib.parse import urlsplit, unquote
@@ -79,7 +80,36 @@ def link(url):
     return url
 
 
+def _trend(v):
+    _fields(v, {"kind", "unit", "items", "note", "dates"} | ({"focus"} & v.keys()), "trend")
+    _text(v["unit"], "unit", 8)
+    _text(v["note"], "note", 32)
+    days = _array(v["dates"], "dates", 3, 14)
+    previous = None
+    for raw in days:
+        current = date.fromisoformat(_text(raw, "date", 10, 10))
+        if current.isoformat() != raw or (previous and (current - previous).days != 1):
+            raise ValueError("趋势日期应逐日递增，缺报保留日期并填 null")
+        previous = current
+    labels = set()
+    for item in _array(v["items"], "items", 2, 6):
+        _fields(item, {"label", "values"}, "item")
+        name = _text(item["label"], "label", 18)
+        if name in labels:
+            raise ValueError("同图标签不能重名")
+        labels.add(name)
+        values = _array(item["values"], "values", len(days), len(days))
+        if all(x is None for x in values):
+            raise ValueError("整行缺报，请改为文字说明")
+        for x in values:
+            if x is not None and (type(x) not in (int, float) or not 0 <= x < 1_000_000
+                                  or Decimal(str(x)).as_tuple().exponent < -2):
+                raise ValueError("趋势值须为非负数，最多六位整数、两位小数，缺报填 null")
+
+
 def _visual(v):
+    if isinstance(v, dict) and v.get("kind") == "trend":
+        return _trend(v)
     _fields(v, {"kind","unit","items","note"} | ({"focus"} if isinstance(v,dict) and "focus" in v else set()), "visual")
     if v["kind"] not in ("bars","steps","compare","stat"):
         raise ValueError("未知的图形类型")
@@ -162,7 +192,8 @@ def validate(issue):
     mode = issue["mode"]
     if mode not in ("demo","historical","live") or issue["desk"] not in ("ai","hardware"):
         raise ValueError("无效的 mode 或 desk")
-    local_close = datetime.fromisoformat(issue["cutoff"]).date()
+    local_cutoff = datetime.fromisoformat(issue["cutoff"])
+    local_close = local_cutoff.date()
     if mode == "live" and (issue_date - local_close).days not in (0, 1):
         raise ValueError("现场刊期须是截稿当地日期或其下一日")
     seen, used, versions, assets = set(), {}, {}, {}
@@ -180,6 +211,11 @@ def validate(issue):
         if "[[" in story["spoken"]:
             raise ValueError("口播中不能含语音控制指令")
         _visual(story["visual"])
+        trend_end = None
+        if story["visual"]["kind"] == "trend":
+            trend_end = date.fromisoformat(story["visual"]["dates"][-1])
+            if trend_end > local_close:
+                raise ValueError("趋势日期不得晚于截稿当地日期")
         if "focus" in story["visual"]:
             from .motion import validate_focus
             validate_focus(story)
@@ -204,6 +240,8 @@ def validate(issue):
                 raise ValueError("首项需要原件或独立报道，其他项可作背景")
             _text(src["locator"],"source.locator",180)
             published, observed = instant(src["published"]), instant(src["observed"])
+            if not n and trend_end and trend_end > observed.astimezone(local_cutoff.tzinfo).date():
+                raise ValueError("趋势日期不得晚于首项来源的观察日期")
             if published >= stop or published > observed:
                 raise ValueError("资料需在截稿前发布，观察时间不得早于发布")
             if mode=="live" and observed >= stop:
@@ -222,13 +260,25 @@ def _unique(pairs):
     return obj
 
 
+def _read_float(token):
+    # Keep the public float API without silently rounding the source amount
+    # before validation, e.g. a tiny negative observation underflowing to -0.
+    value = float(token)
+    try:
+        if math.isfinite(value) and Decimal(token) == Decimal(str(value)):
+            return value
+    except InvalidOperation:
+        pass
+    raise ValueError("JSON 数值超出可保留精度的范围")
+
+
 def load(path: Path):
     with path.open("rb") as f:
         raw=f.read(2_000_001)
     if len(raw)>2_000_000:
         raise ValueError("单期文件上限为 2 MB")
     try:
-        obj=json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique)
+        obj = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique, parse_float=_read_float)
     except (UnicodeError,json.JSONDecodeError,RecursionError):
         raise ValueError("请提供 UTF-8 编码的完整 JSON") from None
     return validate(obj)

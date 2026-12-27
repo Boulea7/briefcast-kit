@@ -64,6 +64,15 @@ class DesignTest(unittest.TestCase):
                     length = value * width // 4
                     self.assertEqual(pixels, [True] * length + [False] * (width - length))
 
+    def test_wide_title_leaves_a_gutter_before_date(self):
+        issue = sample("stat", [1, 2])
+        for length in (17, 18, 19, 20, 30):
+            with self.subTest(length=length):
+                issue["title"] = "周" * length
+                im = design.draw(issue, 0, 40, 90, "")
+                gutter = im.crop((1088, 30, 1112, 142))
+                self.assertEqual(gutter.getcolors(), [(24 * 112, im.getpixel((0, 0)))])
+
     def test_cache_and_credits(self):
         issue = sample("stat", [1, 2])
 

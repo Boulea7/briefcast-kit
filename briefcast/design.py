@@ -106,7 +106,7 @@ def _mark(image, x, y, hardware, ink, accent, paper):
 @lru_cache(maxsize=1)
 def _plate(path, portrait, desk, title, date, mode, index, total, headline,
            kind, unit, items, amounts, note, audio, source, source_locator="",
-           source_published=""):
+           source_published="", dates=()):
     hardware = desk == "hardware"
     paper, ink, accent, muted, rule = (
         ("#F9F6ED", "#202322", "#BB391A", "#575850", "#D6D2C6") if hardware
@@ -127,9 +127,10 @@ def _plate(path, portrait, desk, title, date, mode, index, total, headline,
 
     head = 116 if p else 85
     _mark(im, left, head, hardware, ink, accent, paper)
-    label(title, left + 98, head, 842 if p else 950, 102, 53, lines=2, bold=True)
     row = 224 if p else head
     start = left if p else right - 710
+    title_end = right if p else start - 28
+    label(title, left + 98, head, title_end - (left + 98), 102, 53, lines=2, bold=True)
     label(date, start, row, 294, 55, 41, muted)
     mode_text = {"demo": "虚构示例", "historical": "历史回顾", "live": "本期播报"}[mode]
     label(mode_text, (start + right) // 2 + 32, row, 195, 55, 41, accent, "center", bold=True)
@@ -147,8 +148,10 @@ def _plate(path, portrait, desk, title, date, mode, index, total, headline,
 
     n = len(items)
     row = (bottom - top) / n
-    mid = (top + bottom) / 2
-    if kind == "bars":
+    if kind == "trend":
+        from .trend import table
+        table(im, label, p, items, dates, paper, ink, muted, accent, rule, motions)
+    elif kind == "bars":
         peak = max(amounts)
         origin = left if p else left + 404
         length = span if p else span - 780
@@ -281,10 +284,11 @@ def draw(issue: dict, story: int, frame: int, duration: int, caption: str, *,
     base, motions, paper, ink, accent, footer = _plate(
         font, portrait, issue["desk"], issue["title"], issue["date"], issue["mode"],
         story, len(issue["stories"]), entry["title"], v["kind"], v.get("unit", ""),
-        tuple((item["label"], str(item["value"])) for item in v["items"]),
+        tuple((item["label"], tuple(item["values"]) if v["kind"] == "trend" else str(item["value"]))
+              for item in v["items"]),
         tuple(item["value"] for item in v["items"]) if v["kind"] == "bars" else (),
         v.get("note", ""), issue.get("audio"), source.get("title") or entry.get("caption_source", ""),
-        source.get("locator", ""), source.get("published", ""),
+        source.get("locator", ""), source.get("published", ""), tuple(v.get("dates", ())),
     )
     # Reference clips reveal each chapter from a clean paper field. Keep the
     # footer and subtitle safe while easing the editorial plate in over 18f.
@@ -300,7 +304,12 @@ def draw(issue: dict, story: int, frame: int, duration: int, caption: str, *,
     ease = 1 - (1 - t) ** 3
     chart_count = sum(op != "evidence" for op, *_ in motions)
     for i, (op, x, y, a, b) in enumerate(motions):
-        if op == "bar":
+        if op == "trace" and t < 1:
+            # Reveal the exact polyline. Never interpolate a displayed price.
+            edge = x + round((a - x) * (t * t * (3 - 2 * t)))
+            if edge < a:
+                out.paste(paper, (edge, y, a, b))
+        elif op == "bar":
             length = round(a * ease)
             if length:
                 d.rectangle((x, y, x + length - 1, y + b - 1), accent)

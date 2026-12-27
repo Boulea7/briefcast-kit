@@ -107,6 +107,10 @@ def overlay(image, *, portrait: bool, desk: str, kind: str, count: int, frame: i
         return
     from PIL import Image, ImageDraw
 
+    if kind == "trend":
+        from .trend import highlight
+        highlight(image, portrait, desk, count, frame, duration, plan)
+        return
     ink = "#202322" if desk == "hardware" else "#F0F8F4"
     for i, event in enumerate(plan):
         begin = event["start"]
