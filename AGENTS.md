@@ -2,6 +2,8 @@
 
 先运行 `python -m unittest discover -s tests`。
 
+若输入来自 newswire-kit 的 reading_bridge 核稿包，按 [跨仓库交稿](docs/handoff.md) 生成精简请求、校验引用，再核对逐句数字、限定词和来源家族。保留审核单与指纹。不得照抄未核实的展示价或把历史稿标成现场采集。
+
 工作原则
 
 - 先读 `docs/` 和示例，再改代码。

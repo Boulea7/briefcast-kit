@@ -34,4 +34,6 @@ The repository contains no accounts, cookies, tokens, private media, or protecte
 
 ## 逐句核验
 
+已有 newswire-kit 核稿包的编辑可直接按[跨仓库交稿流程](docs/handoff.md)操作。给模型的输入只留必要段落。原始网址、时间和证据编号在本地回填，逐句显示数字和单位风险，复核后生成可渲染稿。
+
 见[渲染与证据绑定](docs/render.md)。把已核过的来源编号、本地素材摘要和字幕文本绑定到同一句。成片时间线会分别记录源帧与播出帧。来源文字独占一行，未实际入画的材料不计入画面覆盖。可从 [newswire-kit](https://github.com/Boulea7/newswire-kit) 的本地核稿包开始，示例均使用合成数据。
